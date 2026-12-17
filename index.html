@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gráficas Web</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 900px;
+      margin: 40px auto;
+      padding: 0 20px;
+    }
+    .caja-grafico {
+      margin-bottom: 36px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 16px;
+    }
+    th, td {
+      border: 1px solid #ccc;
+      padding: 8px;
+      text-align: left;
+    }
+    th {
+      background-color: #f4f4f4;
+    }
+  </style>
+</head>
+<body>
+  <h1>Visualización de datos</h1>
+
+  <div class="caja-grafico">
+    <canvas id="miGrafico"></canvas>
+  </div>
+
+  <div id="contenedorTabla"></div>
+
+  <script>
+    function separarLineaCSV(linea, separador) {
+      const resultado = [];
+      let actual = "";
+      let entreComillas = false;
+
+      for (let i = 0; i < linea.length; i++) {
+        const char = linea[i];
+        if (char === '"') {
+          entreComillas = !entreComillas;
+        } else if (char === separador && !entreComillas) {
+          resultado.push(actual.trim());
+          actual = "";
+        } else {
+          actual += char;
+        }
+      }
+      resultado.push(actual.trim());
+      return resultado;
+    }
+
+    function detectarSeparador(primeraLinea) {
+      const comas = (primeraLinea.match(/,/g) || []).length;
+      const puntoYComa = (primeraLinea.match(/;/g) || []).length;
+      return puntoYComa > comas ? ";" : ",";
+    }
+
+    async function cargarDatos() {
+      const respuesta = await fetch("datos/datos_anonimizados.csv");
+      const texto = await respuesta.text();
+
+      const lineas = texto
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l.length > 0);
+
+      if (lineas.length < 2) {
+        document.getElementById("contenedorTabla").textContent = "El CSV está vacío o no tiene datos.";
+        return;
+      }
+
+      const sep = detectarSeparador(lineas[0]);
+      const cabeceras = separarLineaCSV(lineas[0], sep);
+      const filas = lineas.slice(1).map((l) => separarLineaCSV(l, sep));
+
+      // Dibujar tabla
+      let htmlTabla = "<table><thead><tr>";
+      cabeceras.forEach((col) => {
+        htmlTabla += `<th>${col}</th>`;
+      });
+      htmlTabla += "</tr></thead><tbody>";
+
+      filas.forEach((fila) => {
+        htmlTabla += "<tr>";
+        cabeceras.forEach((_, idx) => {
+          htmlTabla += `<td>${fila[idx] ?? ""}</td>`;
+        });
+        htmlTabla += "</tr>";
+      });
+      htmlTabla += "</tbody></table>";
+      document.getElementById("contenedorTabla").innerHTML = htmlTabla;
+
+      // Dibujar gráfico con columna 0 (etiqueta) y columna 1 (número)
+      const etiquetas = filas.map((f) => f[0] ?? "");
+      const valores = filas.map((f) => {
+        const limpio = String(f[1] ?? "0").replace(",", ".");
+        const num = parseFloat(limpio);
+        return Number.isNaN(num) ? 0 : num;
+      });
+
+      const ctx = document.getElementById("miGrafico").getContext("2d");
+      new Chart(ctx, {
+        type: "bar",
+        data: {
+          labels: etiquetas,
+          datasets: [{
+            label: cabeceras[1] || "Valor",
+            data: valores,
+            backgroundColor: "rgba(54, 162, 235, 0.6)",
+            borderColor: "rgba(54, 162, 235, 1)",
+            borderWidth: 1
+          }]
+        },
+        options: {
+          responsive: true,
+          animation: {
+            duration: 900
+          },
+          scales: {
+            y: {
+              beginAtZero: true
+            }
+          }
+        }
+      });
+    }
+
+    cargarDatos().catch((err) => {
+      document.getElementById("contenedorTabla").textContent =
+        "No se pudo cargar datos/datos_anonimizados.csv: " + err.message;
+    });
+  </script>
+</body>
+</html>
