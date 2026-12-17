@@ -143,3 +143,187 @@
   </script>
 </body>
 </html>
+
+
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gráficas Web v2 — Datos Anonimizados</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #f4f6f9;
+      color: #1f2937;
+      padding: 2rem 1rem;
+    }
+    .container {
+      max-width: 1100px;
+      margin: 0 auto;
+    }
+    header {
+      text-align: center;
+      margin-bottom: 2rem;
+    }
+    header h1 { font-size: 1.8rem; color: #111827; }
+    header p { color: #6b7280; margin-top: 0.4rem; }
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 1rem;
+      margin-bottom: 2rem;
+    }
+    .kpi {
+      background: #fff;
+      padding: 1.2rem;
+      border-radius: 10px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.06);
+      text-align: center;
+    }
+    .kpi .valor { font-size: 1.8rem; font-weight: 700; color: #2563eb; }
+    .kpi .etiqueta { font-size: 0.85rem; color: #6b7280; margin-top: 0.25rem; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
+      gap: 1.5rem;
+    }
+    .card {
+      background: #fff;
+      padding: 1.25rem;
+      border-radius: 10px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.06);
+    }
+    .card h2 {
+      font-size: 1.1rem;
+      margin-bottom: 1rem;
+      color: #374151;
+    }
+    .full { grid-column: 1 / -1; }
+    canvas { max-height: 320px; }
+    @media (max-width: 520px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Panel de Datos Anonimizados</h1>
+      <p>Distribución por población, situación laboral y tramo de edad</p>
+    </header>
+
+    <section class="kpis">
+      <div class="kpi">
+        <div class="valor" id="kpi-total">-</div>
+        <div class="etiqueta">Total de registros</div>
+      </div>
+      <div class="kpi">
+        <div class="valor" id="kpi-edad">-</div>
+        <div class="etiqueta">Edad media</div>
+      </div>
+      <div class="kpi">
+        <div class="valor" id="kpi-poblaciones">-</div>
+        <div class="etiqueta">Poblaciones</div>
+      </div>
+    </section>
+
+    <section class="grid">
+      <div class="card">
+        <h2>Personas por Población</h2>
+        <canvas id="chartPoblacion"></canvas>
+      </div>
+
+      <div class="card">
+        <h2>Situación Laboral</h2>
+        <canvas id="chartSituacion"></canvas>
+      </div>
+
+      <div class="card">
+        <h2>Distribución por Tramo de Edad</h2>
+        <canvas id="chartTramo"></canvas>
+      </div>
+
+      <div class="card">
+        <h2>Situación Laboral por Población</h2>
+        <canvas id="chartCruzado"></canvas>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const RUTA_CSV = 'datos/datos_anonimizados.csv';
+
+    // Unifica masculino/femenino en Situación laboral
+    function normalizarSituacion(texto) {
+      const s = (texto || '').trim().toLowerCase();
+      if (s.startsWith('activ')) return 'Activo/a';
+      if (s.startsWith('desemplead')) return 'Desempleado/a';
+      if (s.startsWith('jubilad')) return 'Jubilado/a';
+      if (s.startsWith('estudiant')) return 'Estudiante';
+      return texto.trim();
+    }
+
+    function contarPor(datos, fn) {
+      const conteo = {};
+      datos.forEach(fila => {
+        const clave = fn(fila);
+        if (!clave) return;
+        conteo[clave] = (conteo[clave] || 0) + 1;
+      });
+      return conteo;
+    }
+
+    const COLORES = ['#2563eb', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4'];
+
+    Papa.parse(RUTA_CSV, {
+      download: true,
+      header: true,
+      skipEmptyLines: true,
+      transformHeader: h => h.trim(),
+      complete: function(resultado) {
+        const datos = resultado.data.map(fila => ({
+          codigo: (fila['codigo'] || '').trim(),
+          poblacion: (fila['Población'] || '').trim(),
+          situacion: normalizarSituacion(fila['Situación laboral']),
+          edad: parseInt(fila['edad'], 10),
+          tramo: (fila['tramo de edad'] || '').trim()
+        }));
+
+        // KPIs
+        document.getElementById('kpi-total').textContent = datos.length;
+        const edadesValidas = datos.filter(d => !isNaN(d.edad)).map(d => d.edad);
+        const media = edadesValidas.reduce((a, b) => a + b, 0) / edadesValidas.length;
+        document.getElementById('kpi-edad').textContent = media.toFixed(1) + ' años';
+
+        const conteoPob = contarPor(datos, d => d.poblacion);
+        document.getElementById('kpi-poblaciones').textContent = Object.keys(conteoPob).length;
+
+        // 1. Gráfico de Población
+        new Chart(document.getElementById('chartPoblacion'), {
+          type: 'bar',
+          data: {
+            labels: Object.keys(conteoPob),
+            datasets: [{
+              label: 'Personas',
+              data: Object.values(conteoPob),
+              backgroundColor: COLORES[0],
+              borderRadius: 6
+            }]
+          },
+          options: {
+            responsive: true,
+            plugins: { legend: { display: false } },
+            scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }
+          }
+        });
+
+        // 2. Gráfico de Situación Laboral
+        const conteoSit = contarPor(datos, d => d.situacion);
+        new Chart(document.getElementById('chartSituacion'), {
+          type: 'doughnut',
+          data:
